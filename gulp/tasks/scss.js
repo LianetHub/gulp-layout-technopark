@@ -61,8 +61,7 @@ export const scss = () => {
         .pipe(rename({
             extname: ".min.css"
         }))
-        .pipe(app.gulp.dest(app.path.build.css))
-        .pipe(app.plugins.browsersync.stream());
+        .pipe(app.gulp.dest(app.path.build.css));
 }
 
 export const normalize = () => {
@@ -103,8 +102,7 @@ export const normalize = () => {
         .pipe(rename({
             extname: ".min.css"
         }))
-        .pipe(app.gulp.dest(app.path.build.normalize))
-        .pipe(app.plugins.browsersync.stream());
+        .pipe(app.gulp.dest(app.path.build.normalize));
 }
 
 export const copyCssLibs = () => {

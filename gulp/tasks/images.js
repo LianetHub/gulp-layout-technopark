@@ -27,8 +27,7 @@ export const images = () => {
         // )
         .pipe(app.gulp.dest(app.path.build.images))
         .pipe(app.gulp.src(app.path.src.svg))
-        .pipe(app.gulp.dest(app.path.build.images))
-        .pipe(app.plugins.browsersync.stream());
+        .pipe(app.gulp.dest(app.path.build.images));
 }
 
 export const favicon = () => {

@@ -1,3 +1,14 @@
 /node_modules
 /.vscode
 .cursorrules
+
+# Secrets and local Bitrix runtime
+local/php_interface/secrets.php
+PHP_errors.log
+*.log
+/bitrix/
+/upload/
+/bitrix/cache/
+/bitrix/managed_cache/
+/bitrix/stack_cache/
+/bitrix/html_pages/

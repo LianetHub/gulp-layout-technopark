@@ -1,0 +1,1 @@
+Заявки принимаются по электронной почте: <a href="mailto:tiv@iskra-volga.ru">tiv@iskra-volga.ru</a>
