@@ -9,8 +9,18 @@
 <script src="https://smartcaptcha.yandexcloud.net/captcha.js?render=onload&onload=onSmartCaptchaLoad" defer></script>
 <script>
 function onSmartCaptchaLoad() {
-    if (typeof window.initSmartCaptcha === 'function') {
-        window.initSmartCaptcha('YOUR_SMART_CAPTCHA_SITE_KEY');
+    var hasInit = typeof window.initSmartCaptcha === 'function';
+    var hasApi = typeof window.smartCaptcha !== 'undefined';
+    console.log('[SmartCaptcha] скрипт загружен (onload)', {
+        естьInit: hasInit,
+        apiДоступно: hasApi,
+        онлайн: navigator.onLine
+    });
+
+    if (hasInit) {
+        window.initSmartCaptcha('ysc1_4TU5yoCHKEiLgccoyLxErLhiskOhWxud1poinAGR869664d');
+    } else {
+        console.error('[SmartCaptcha] onload: initSmartCaptcha ещё нет на window (гонка скриптов?)');
     }
 }
 </script>

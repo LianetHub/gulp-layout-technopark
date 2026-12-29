@@ -218,6 +218,12 @@ const bindFileAttach = (block) => {
 	};
 
 	const setError = (file, message) => {
+		console.error('[FileAttach] ошибка загрузки файла', {
+			имяФайла: file?.name || null,
+			размер: file?.size ?? null,
+			сообщение: message,
+			uploadUrl,
+		});
 		currentFile = null;
 		fileIdInput.value = "";
 		if (input) input.value = "";
@@ -229,6 +235,13 @@ const bindFileAttach = (block) => {
 	};
 
 	const setReady = (file, fileId) => {
+		const id = String(fileId || "");
+		console.log('[FileAttach] файл готов', {
+			имяФайла: file?.name || null,
+			размер: file?.size ?? null,
+			длинаFileId: id.length,
+			естьFileId: id.length > 0,
+		});
 		currentFile = file;
 		fileIdInput.value = fileId || "";
 		renderState(block, "ready", {
@@ -254,7 +267,15 @@ const bindFileAttach = (block) => {
 	};
 
 	const uploadFile = async (file) => {
+		console.log('[FileAttach] старт загрузки файла', {
+			имяФайла: file?.name || null,
+			размер: file?.size ?? null,
+			uploadUrl: uploadUrl || null,
+			онлайн: navigator.onLine,
+		});
+
 		if (!uploadUrl) {
+			console.log('[FileAttach] нет uploadUrl, локальный режим ready');
 			setReady(file, "");
 			return;
 		}
@@ -287,8 +308,16 @@ const bindFileAttach = (block) => {
 				signal: controller.signal,
 			});
 
-			if (abortController !== controller) return;
+			if (abortController !== controller) {
+				console.warn('[FileAttach] устаревший ответ проигнорирован');
+				return;
+			}
 			abortController = null;
+
+			console.log('[FileAttach] ответ загрузки', {
+				статус: response.status,
+				ok: response.ok,
+			});
 
 			if (!response.ok) {
 				setError(file, "Ошибка сервера");
@@ -296,6 +325,13 @@ const bindFileAttach = (block) => {
 			}
 
 			const result = parseUploadResponse(await response.text());
+			console.log('[FileAttach] ответ разобран', {
+				успех: result.success,
+				длинаFileId: result.fileId ? result.fileId.length : 0,
+				естьFileId: Boolean(result.fileId),
+				ошибка: result.error || null,
+			});
+
 			if (!result.success) {
 				setError(file, result.error || "Не удалось загрузить файл");
 				return;
@@ -324,7 +360,16 @@ const bindFileAttach = (block) => {
 			if (abortController !== controller) return;
 			abortController = null;
 
-			if (error?.name === "AbortError") return;
+			if (error?.name === "AbortError") {
+				console.warn('[FileAttach] загрузка отменена');
+				return;
+			}
+
+			console.error('[FileAttach] ошибка при загрузке', {
+				имя: error?.name,
+				сообщение: error?.message,
+				онлайн: navigator.onLine,
+			});
 
 			setError(file, "Ошибка сервера");
 			block.dispatchEvent(

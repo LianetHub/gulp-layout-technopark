@@ -1,8 +1,54 @@
 import { isSmartCaptchaReady, requestSmartCaptchaToken, resetSmartCaptcha } from './smartcaptcha.js';
 
+const getFormContext = (form) => {
+	const dialog = form.closest('dialog, [id]');
+	return {
+		idФормы: form.id || null,
+		idДиалога: dialog?.id || null,
+		action: form.getAttribute('action') || null,
+		естьКапча: form.hasAttribute('data-ya-captcha-form'),
+	};
+};
+
+const summarizeFormData = (formData) => {
+	const fields = [];
+	const sensitive = new Set(['name', 'email', 'phone', 'comment', 'captcha']);
+
+	for (const [key, value] of formData.entries()) {
+		if (value instanceof File) {
+			fields.push({
+				поле: key,
+				тип: 'файл',
+				имяФайла: value.name,
+				размер: value.size,
+				пустой: !value.name,
+			});
+			continue;
+		}
+
+		const str = String(value ?? '');
+		if (sensitive.has(key) || key === 'policy') {
+			fields.push({ поле: key, заполнено: str.length > 0, длина: str.length });
+		} else if (key === 'smart-token' || key === 'application_file_id') {
+			fields.push({ поле: key, заполнено: str.length > 0, длина: str.length });
+		} else {
+			fields.push({ поле: key, заполнено: str.length > 0, длина: str.length });
+		}
+	}
+
+	return fields;
+};
+
 const parseFormResponse = async (response) => {
 	const contentType = response.headers.get("content-type") || "";
+	console.log('[FormSubmit] разбор ответа сервера', {
+		статус: response.status,
+		ok: response.ok,
+		contentType,
+	});
+
 	if (!contentType.includes("application/json")) {
+		console.warn('[FormSubmit] ответ не JSON', { contentType, ok: response.ok });
 		return { success: response.ok, error: response.ok ? "" : "Ошибка сервера" };
 	}
 
@@ -20,8 +66,18 @@ const parseFormResponse = async (response) => {
 			data?.MESSAGE ??
 			(!success ? "Ошибка сервера" : "");
 
+		console.log('[FormSubmit] JSON разобран', {
+			result: data?.result,
+			success: data?.success,
+			STATUS: data?.STATUS,
+			status: data?.status,
+			успех: Boolean(success),
+			ошибка: String(error || ""),
+		});
+
 		return { success: Boolean(success), error: String(error || "") };
 	} catch (e) {
+		console.error('[FormSubmit] не удалось разобрать JSON', { сообщение: e?.message });
 		return { success: false, error: "Некорректный ответ сервера" };
 	}
 };
@@ -83,73 +139,151 @@ export const formSubmit = () => {
 		const form = e.target;
 		const submitBtn = form.querySelector('.form__submit');
 		const currentUrl = form.getAttribute("action");
+		const ctx = getFormContext(form);
+
+		console.log('[FormSubmit] старт отправки', ctx);
+
 		const isFormValid = validateForm(form);
 
-		if (isFormValid) {
-			try {
-				if (form.hasAttribute('data-ya-captcha-form')) {
-					if (!isSmartCaptchaReady()) {
-						alert('Подождите, загружается защита формы');
-						return;
-					}
+		if (!isFormValid) {
+			const failed = [];
+			form.querySelectorAll("[data-required]").forEach((input) => {
+				if (!validateField(input)) {
+					failed.push({
+						поле: input.name || input.type,
+						тип: input.type,
+						причина: getValidationReason(input),
+					});
+				}
+			});
+			console.warn('[FormSubmit] валидация не пройдена', { ...ctx, ошибки: failed });
+			return;
+		}
 
-					const token = await requestSmartCaptchaToken();
-					const tokenInput = form.querySelector('[name="smart-token"]');
+		console.log('[FormSubmit] валидация успешна', ctx);
 
-					if (tokenInput) {
-						tokenInput.value = token;
-					}
+		try {
+			if (form.hasAttribute('data-ya-captcha-form')) {
+				const captchaReady = isSmartCaptchaReady();
+				console.log('[FormSubmit] проверка капчи', { готова: captchaReady });
+
+				if (!captchaReady) {
+					console.warn('[FormSubmit] капча не готова, показан alert');
+					alert('Подождите, загружается защита формы');
+					return;
 				}
 
-				form.classList.add("_sending");
-				if (submitBtn) submitBtn.classList.add("_loading");
+				console.log('[FormSubmit] запрос токена капчи');
+				const token = await requestSmartCaptchaToken();
+				const tokenInput = form.querySelector('[name="smart-token"]');
 
-				const formData = new FormData(form);
-
-				const response = await fetch(currentUrl, {
-					method: "POST",
-					body: formData,
-					headers: {
-						"X-Requested-With": "XMLHttpRequest",
-					},
+				console.log('[FormSubmit] токен капчи получен', {
+					длинаТокена: typeof token === 'string' ? token.length : 0,
+					полеНайдено: Boolean(tokenInput),
 				});
 
-				const result = await parseFormResponse(response);
-
-				if (result.success) {
-					form.reset();
-					toggleButtonState(form);
-					showModal("#success");
-
-					if (
-						form.closest("#contest") &&
-						document.querySelector(".page--contest") &&
-						typeof ym === "function"
-					) {
-						ym(109724318, "reachGoal", "contest-form-send");
-					}
+				if (tokenInput) {
+					tokenInput.value = token;
+					console.log('[FormSubmit] smart-token записан в форму');
 				} else {
-					throw new Error(result.error || "Ошибка сервера");
-				}
-			} catch (error) {
-				if (form.hasAttribute('data-ya-captcha-form') && error?.message && /капч|защит|captcha/i.test(error.message)) {
-					alert(error.message);
-				} else {
-					showModal("#error");
-				}
-			} finally {
-				form.classList.remove("_sending");
-				form.reset();
-				if (submitBtn) {
-					submitBtn.setAttribute('disabled', 'disabled');
-					submitBtn.classList.remove("_loading");
-				}
-
-				if (form.hasAttribute('data-ya-captcha-form')) {
-					resetSmartCaptcha();
+					console.error('[FormSubmit] поле smart-token не найдено');
 				}
 			}
+
+			form.classList.add("_sending");
+			if (submitBtn) submitBtn.classList.add("_loading");
+
+			const formData = new FormData(form);
+			console.log('[FormSubmit] отправка fetch', {
+				url: currentUrl,
+				поля: summarizeFormData(formData),
+			});
+
+			const response = await fetch(currentUrl, {
+				method: "POST",
+				body: formData,
+				headers: {
+					"X-Requested-With": "XMLHttpRequest",
+				},
+			});
+
+			console.log('[FormSubmit] ответ fetch', {
+				статус: response.status,
+				ok: response.ok,
+				contentType: response.headers.get("content-type") || "",
+			});
+
+			const result = await parseFormResponse(response);
+
+			if (result.success) {
+				form.reset();
+				toggleButtonState(form);
+				showModal("#success");
+				console.log('[FormSubmit] отправка успешна', { модалка: '#success' });
+
+				const shouldReachGoal =
+					form.closest("#contest") &&
+					document.querySelector(".page--contest") &&
+					typeof ym === "function";
+
+				if (shouldReachGoal) {
+					ym(109724318, "reachGoal", "contest-form-send");
+					console.log('[FormSubmit] цель Метрики отправлена', { цель: 'contest-form-send' });
+				} else {
+					console.log('[FormSubmit] цель Метрики пропущена', {
+						формаКонкурса: Boolean(form.closest("#contest")),
+						страницаКонкурса: Boolean(document.querySelector(".page--contest")),
+						естьYm: typeof ym === "function",
+					});
+				}
+			} else {
+				throw new Error(result.error || "Ошибка сервера");
+			}
+		} catch (error) {
+			const isCaptchaError =
+				form.hasAttribute('data-ya-captcha-form') &&
+				error?.message &&
+				/капч|защит|captcha/i.test(error.message);
+
+			console.error('[FormSubmit] ошибка отправки', {
+				имя: error?.name,
+				сообщение: error?.message,
+				ошибкаКапчи: isCaptchaError,
+			});
+
+			if (isCaptchaError) {
+				alert(error.message);
+			} else {
+				showModal("#error");
+			}
+		} finally {
+			console.log('[FormSubmit] завершение (finally)', {
+				...ctx,
+				сбросКапчи: form.hasAttribute('data-ya-captcha-form'),
+			});
+
+			form.classList.remove("_sending");
+			form.reset();
+			if (submitBtn) {
+				submitBtn.setAttribute('disabled', 'disabled');
+				submitBtn.classList.remove("_loading");
+			}
+
+			if (form.hasAttribute('data-ya-captcha-form')) {
+				resetSmartCaptcha();
+			}
 		}
+	}
+
+	function getValidationReason(input) {
+		if (input.matches("[name='email']")) return 'некорректный_email';
+		if (input.matches("[type='checkbox']")) return 'не_отмечен';
+		if (input.matches("[type='tel']")) return 'некорректный_телефон';
+		if (input.matches("[type='file']")) {
+			const attach = input.closest("[data-file-attach]");
+			return `состояние_файла:${attach?.dataset.state || 'неизвестно'}`;
+		}
+		return 'пустое';
 	}
 
 	function validateField(input) {
@@ -236,6 +370,10 @@ export const formSubmit = () => {
 	}
 
 	function showModal(id) {
+		console.log('[FormSubmit] показ модалки', {
+			id,
+			естьFancybox: typeof Fancybox !== "undefined",
+		});
 		if (typeof Fancybox !== "undefined") {
 			Fancybox.close(true);
 			Fancybox.show([{ src: id, type: "inline" }], {
